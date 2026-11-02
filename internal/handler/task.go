@@ -18,76 +18,75 @@ func NewTaskHandler(s TaskService) *TaskHandler {
 	}
 }
 
+func getAuth(r *http.Request) (userID, companyID int, role string, ok bool) {
+	userID, ok = r.Context().Value(userIDContextKey).(int)
+	if !ok {
+		return 0, 0, "", false
+	}
+	companyID, ok = r.Context().Value(companyIDContextKey).(int)
+	if !ok {
+		return 0, 0, "", false
+	}
+	role, ok = r.Context().Value(roleContextKey).(string)
+	if !ok {
+		return 0, 0, "", false
+	}
+	return userID, companyID, role, true
+}
+
 func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
-	var task models.UserTasks
 	ctx := r.Context()
 
-	err := json.NewDecoder(r.Body).Decode(&task)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	userID, ok := r.Context().Value(userIDContextKey).(int)
+	userID, companyID, role, ok := getAuth(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
-	task.UserID = userID
-
-	createdTask, err := h.serviceT.Create(ctx, task)
-	if err != nil {
-		if errors.Is(err, models.ErrInvalidTitle) {
-			writeError(w, http.StatusBadRequest, "invalid title")
-			return
-		}
-		if errors.Is(err, models.ErrInvalidDescription) {
-			writeError(w, http.StatusBadRequest, "invalid description")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+	var task models.UserTasks
+	if err := json.NewDecoder(r.Body).Decode(&task); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, createdTask)
+	created, err := h.serviceT.Create(ctx, userID, companyID, role, task)
+	if err != nil {
+		handleTaskError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, created)
 }
 
 func (h *TaskHandler) GetTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	userID, ok := ctx.Value(userIDContextKey).(int)
+	userID, companyID, role, ok := getAuth(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
 	idStr := r.PathValue("id")
-
 	if idStr == "" {
-		tasks, err := h.serviceT.Search(ctx, userID)
+		tasks, err := h.serviceT.Search(ctx, userID, companyID, role)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to get tasks")
+			handleTaskError(w, err)
 			return
 		}
-
 		writeJSON(w, http.StatusOK, tasks)
 		return
 	}
 
-	urlintid, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(idStr)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid id format")
 		return
 	}
 
-	task, err := h.serviceT.SearchTask(ctx, userID, urlintid)
+	task, err := h.serviceT.SearchTask(ctx, userID, companyID, role, id)
 	if err != nil {
-		if errors.Is(err, models.ErrTaskNotFound) {
-			writeError(w, http.StatusNotFound, "task not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		handleTaskError(w, err)
 		return
 	}
 
@@ -97,27 +96,20 @@ func (h *TaskHandler) GetTask(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	userID, ok := ctx.Value(userIDContextKey).(int)
+	userID, companyID, role, ok := getAuth(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
-	idStr := r.PathValue("id")
-
-	id, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid id format")
 		return
 	}
 
-	err = h.serviceT.Delete(ctx, userID, id)
-	if err != nil {
-		if errors.Is(err, models.ErrTaskNotFound) {
-			writeError(w, http.StatusNotFound, "task not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+	if err := h.serviceT.Delete(ctx, userID, companyID, role, id); err != nil {
+		handleTaskError(w, err)
 		return
 	}
 
@@ -125,38 +117,48 @@ func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TaskHandler) EditTask(w http.ResponseWriter, r *http.Request) {
-	var task models.UserTasks
 	ctx := r.Context()
 
-	err := json.NewDecoder(r.Body).Decode(&task)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	userID, ok := ctx.Value(userIDContextKey).(int)
+	userID, companyID, role, ok := getAuth(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
-	idStr := r.PathValue("id")
-
-	id, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid id format")
 		return
 	}
 
-	err = h.serviceT.Update(ctx, userID, id, task)
-	if err != nil {
-		if errors.Is(err, models.ErrTaskNotFound) {
-			writeError(w, http.StatusNotFound, "task not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+	var task models.UserTasks
+	if err := json.NewDecoder(r.Body).Decode(&task); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if err := h.serviceT.Update(ctx, userID, companyID, role, id, task); err != nil {
+		handleTaskError(w, err)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func handleTaskError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, models.ErrTaskNotFound):
+		writeError(w, http.StatusNotFound, "task not found")
+	case errors.Is(err, models.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, models.ErrInvalidTitle),
+		errors.Is(err, models.ErrInvalidDescription),
+		errors.Is(err, models.ErrInvalidStatus),
+		errors.Is(err, models.ErrInvalidPriority),
+		errors.Is(err, models.ErrInvalidAssignee),
+		errors.Is(err, models.ErrInvalidDeadline):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "internal server error")
+	}
 }

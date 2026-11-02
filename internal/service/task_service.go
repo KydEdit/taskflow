@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"task-manager-api/internal/models"
+	"time"
 )
 
 type TaskUserService struct {
@@ -16,26 +17,70 @@ func NewTaskUserService(repo TaskRepository) *TaskUserService {
 	}
 }
 
-func validateTask(task *models.UserTasks) error {
-	title := strings.TrimSpace(task.Title)
+func validateTask(t *models.UserTasks) error {
+	title := strings.TrimSpace(t.Title)
 	if title == "" || len(title) > 255 {
 		return models.ErrInvalidTitle
 	}
-	desc := strings.TrimSpace(task.Description)
+	desc := strings.TrimSpace(t.Description)
 	if desc == "" || len(desc) > 1000 {
 		return models.ErrInvalidDescription
 	}
-	task.Title = title
-	task.Description = desc
+	if !isValidStatus(t.Status) {
+		return models.ErrInvalidStatus
+	}
+	if !isValidPriority(t.Priority) {
+		return models.ErrInvalidPriority
+	}
+	if t.AssignedTo <= 0 {
+		return models.ErrInvalidAssignee
+	}
+	if t.Deadline != nil && t.Deadline.Before(time.Now()) {
+		return models.ErrInvalidDeadline
+	}
+
+	t.Title = title
+	t.Description = desc
 	return nil
 }
 
-func (s *TaskUserService) Create(ctx context.Context, task models.UserTasks) (models.UserTasks, error) {
+func isValidStatus(s string) bool {
+	switch s {
+	case models.StatusTodo, models.StatusInProgress, models.StatusDone, models.StatusCancelled:
+		return true
+	}
+	return false
+}
+
+func isValidPriority(p string) bool {
+	switch p {
+	case models.PriorityLow, models.PriorityMedium, models.PriorityHigh, models.PriorityCritical:
+		return true
+	}
+	return false
+}
+
+func (s *TaskUserService) Create(ctx context.Context, userID, companyID int, role string, task models.UserTasks) (models.UserTasks, error) {
+	if role != models.RoleManager && role != models.RoleAdmin {
+		return models.UserTasks{}, models.ErrForbidden
+	}
+	if task.Status == "" {
+		task.Status = models.StatusTodo
+	}
+	if task.Priority == "" {
+		task.Priority = models.PriorityMedium
+	}
 	if err := validateTask(&task); err != nil {
 		return models.UserTasks{}, err
 	}
 
-	id, err := s.repo.CreateTask(ctx, task.Title, task.Description, task.UserID, task.TaskCompleted)
+	task.CompanyID = companyID
+	task.CreatedBy = userID
+
+	id, err := s.repo.CreateTask(ctx,
+		task.CompanyID, task.CreatedBy, task.AssignedTo,
+		task.Title, task.Description, task.Status, task.Priority, task.Deadline,
+	)
 	if err != nil {
 		return models.UserTasks{}, err
 	}
@@ -44,36 +89,61 @@ func (s *TaskUserService) Create(ctx context.Context, task models.UserTasks) (mo
 	return task, nil
 }
 
-func (s *TaskUserService) Search(ctx context.Context, userID int) ([]models.UserTasks, error) {
-
-	tasks, err := s.repo.GetAllByUser(ctx, userID)
-	if err != nil {
-		return nil, err
+func (s *TaskUserService) Search(ctx context.Context, userID, companyID int, role string) ([]models.UserTasks, error) {
+	if role == models.RoleEmployee {
+		return s.repo.GetAllByUser(ctx, userID)
 	}
 
-	return tasks, nil
+	return s.repo.GetAllByCompany(ctx, companyID)
 }
 
-func (s *TaskUserService) SearchTask(ctx context.Context, userID int, id int) (models.UserTasks, error) {
-
-	specificTask, err := s.repo.GetByID(ctx, userID, id)
+func (s *TaskUserService) SearchTask(ctx context.Context, userID, companyID int, role string, id int) (models.UserTasks, error) {
+	task, err := s.repo.GetByID(ctx, companyID, id)
 	if err != nil {
 		return models.UserTasks{}, err
 	}
 
-	return specificTask, nil
+	if role == models.RoleEmployee && task.AssignedTo != userID {
+		return models.UserTasks{}, models.ErrTaskNotFound
+	}
+
+	return task, nil
 }
 
-func (s *TaskUserService) Delete(ctx context.Context, userID int, id int) error {
-	return s.repo.DeleteByID(ctx, userID, id)
+func (s *TaskUserService) Delete(ctx context.Context, userID, companyID int, role string, id int) error {
+	if role != models.RoleManager && role != models.RoleAdmin {
+		return models.ErrForbidden
+	}
+
+	return s.repo.DeleteByID(ctx, companyID, id)
 
 }
 
-func (s *TaskUserService) Update(ctx context.Context, userID int, id int, task models.UserTasks) error {
-	if err := validateTask(&task); err != nil {
+func (s *TaskUserService) Update(ctx context.Context, userID, companyID int, role string, id int, task models.UserTasks) error {
+	existing, err := s.repo.GetByID(ctx, companyID, id)
+	if err != nil {
 		return err
 	}
 
-	return s.repo.EditByID(ctx, userID, id, task)
+	if role == models.RoleEmployee {
+		if existing.AssignedTo != userID {
+			return models.ErrTaskNotFound
+		}
 
+		task.Title = existing.Title
+		task.Description = existing.Description
+		task.Priority = existing.Priority
+		task.AssignedTo = existing.AssignedTo
+		task.Deadline = existing.Deadline
+
+		if !isValidStatus(task.Status) {
+			return models.ErrInvalidStatus
+		}
+	} else {
+		if err := validateTask(&task); err != nil {
+			return err
+		}
+	}
+
+	return s.repo.UpdateByID(ctx, companyID, id, task)
 }

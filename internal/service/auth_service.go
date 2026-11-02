@@ -12,8 +12,9 @@ type AuthService struct {
 }
 
 type Claims struct {
-	Email  string `json:"email"`
-	UserID int    `json:"user_id"`
+	UserID    int    `json:"user_id"`
+	CompanyID int    `json:"company_id"`
+	Role      string `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -23,15 +24,13 @@ func NewAuthService(secret string) *AuthService {
 	}
 }
 
-func (a *AuthService) GenerateToken(email string, userID int) (string, error) {
-
-	expirationTime := time.Now().Add(24 * time.Hour)
-
+func (a *AuthService) GenerateToken(userID, companyID int, role string) (string, error) {
 	claims := &Claims{
-		Email:  email,
-		UserID: userID,
+		UserID:    userID,
+		CompanyID: companyID,
+		Role:      role,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expirationTime),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 		},
 	}
 
@@ -43,8 +42,7 @@ func (a *AuthService) GenerateToken(email string, userID int) (string, error) {
 	return token.SignedString(a.jwtKey)
 }
 
-func (a *AuthService) ParseToken(tokenString string) (string, int, error) {
-
+func (a *AuthService) ParseToken(tokenString string) (int, int, string, error) {
 	token, err := jwt.ParseWithClaims(
 		tokenString,
 		&Claims{},
@@ -55,18 +53,16 @@ func (a *AuthService) ParseToken(tokenString string) (string, int, error) {
 	)
 
 	if err != nil {
-		return "", 0, err
+		return 0, 0, "", err
 	}
-
 	if !token.Valid {
-		return "", 0, errors.New("invalid token")
+		return 0, 0, "", errors.New("invalid token")
 	}
 
 	claims, ok := token.Claims.(*Claims)
-
 	if !ok {
-		return "", 0, errors.New("invalid claims")
+		return 0, 0, "", errors.New("invalid claims")
 	}
 
-	return claims.Email, claims.UserID, nil
+	return claims.UserID, claims.CompanyID, claims.Role, nil
 }

@@ -9,8 +9,9 @@ import (
 type contextKey string
 
 const (
-	userContextKey   = contextKey("userEmail")
-	userIDContextKey = contextKey("userID")
+	userIDContextKey    = contextKey("userID")
+	companyIDContextKey = contextKey("companyID")
+	roleContextKey      = contextKey("role")
 )
 
 func AuthMiddleware(
@@ -29,9 +30,8 @@ func AuthMiddleware(
 			writeError(w, http.StatusUnauthorized, "invalid authorization header")
 			return
 		}
-		tokenString := parts[1]
 
-		email, userID, err := auth.ParseToken(tokenString)
+		userID, companyID, role, err := auth.ParseToken(parts[1])
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "invalid token")
 			return
@@ -39,12 +39,18 @@ func AuthMiddleware(
 
 		ctx := context.WithValue(
 			r.Context(),
-			userContextKey,
-			email,
+			userIDContextKey,
+			userID,
 		)
 		ctx = context.WithValue(
-			ctx, userIDContextKey,
-			userID,
+			ctx,
+			companyIDContextKey,
+			companyID,
+		)
+		ctx = context.WithValue(
+			ctx,
+			roleContextKey,
+			role,
 		)
 
 		next(

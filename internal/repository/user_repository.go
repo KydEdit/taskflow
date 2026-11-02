@@ -20,19 +20,20 @@ func NewUserRepository(conn *pgx.Conn) *UserRepository {
 	}
 }
 
-func (r *UserRepository) RegisterUser(ctx context.Context, email, password string, companyID int) (int, error) {
+func (r *UserRepository) RegisterUser(ctx context.Context, email, password string, companyID int, role string) (int, error) {
 	var id int
 	var pgErr *pgconn.PgError
 
 	err := r.conn.QueryRow(
 		ctx,
 		`
-		INSERT INTO users (email, password, company_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (email, password, company_id, role)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id
 		`,
 		email,
 		password,
+		role,
 		companyID,
 	).Scan(&id)
 
@@ -55,7 +56,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (models.U
 	err := r.conn.QueryRow(
 		ctx,
 		`
-		SELECT id, email, password, company_id
+		SELECT id, email, password, company_id, role
 		FROM users
 		WHERE email = $1
 		`,
@@ -65,6 +66,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (models.U
 		&user.Email,
 		&user.PasswordHash,
 		&user.CompanyID,
+		&user.Role,
 	)
 
 	if err != nil {
@@ -72,6 +74,35 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (models.U
 			return models.User{}, models.ErrUserNotFound
 		}
 		return models.User{}, fmt.Errorf("get user by email: %w", err)
+	}
+
+	return user, nil
+}
+
+func (r *UserRepository) GetByID(ctx context.Context, userID int) (models.User, error) {
+	var user models.User
+
+	err := r.conn.QueryRow(
+		ctx,
+		`
+		SELECT id, email, password, company_id, role
+		FROM users
+		WHERE id = $1
+		`,
+		userID,
+	).Scan(
+		&user.ID,
+		&user.Email,
+		&user.PasswordHash,
+		&user.CompanyID,
+		&user.Role,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.User{}, models.ErrUserNotFound
+		}
+		return models.User{}, fmt.Errorf("get user by id: %w", err)
 	}
 
 	return user, nil

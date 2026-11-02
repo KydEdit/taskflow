@@ -14,4 +14,11 @@ var (
 
 	ErrInvalidTitle       = errors.New("invalid title")
 	ErrInvalidDescription = errors.New("invalid description")
+
+	ErrInvalidRole     = errors.New("invalid role")
+	ErrInvalidStatus   = errors.New("invalid status")
+	ErrInvalidPriority = errors.New("invalid priority")
+	ErrInvalidAssignee = errors.New("invalid assignee")
+	ErrForbidden       = errors.New("forbidden")
+	ErrInvalidDeadline = errors.New("invalid deadline")
 )

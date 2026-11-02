@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"task-manager-api/internal/models"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -19,39 +20,60 @@ func NewTaskRepository(conn *pgx.Conn) *TaskRepository {
 	}
 }
 
-func (r *TaskRepository) CreateTask(ctx context.Context, title, description string, userID int, completed bool) (int, error) {
+func scanTask(row pgx.Row) (models.UserTasks, error) {
+	var t models.UserTasks
+	err := row.Scan(
+		&t.ID, &t.CompanyID, &t.CreatedBy, &t.AssignedTo,
+		&t.Title, &t.Description, &t.Status, &t.Priority,
+		&t.Deadline, &t.CreatedAt, &t.UpdatedAt,
+	)
+	return t, err
+}
+
+const taskColumns = `
+	id, company_id, created_by, assigned_to,
+	title, description, status, priority,
+	deadline, created_at, updated_at
+`
+
+func (r *TaskRepository) CreateTask(
+	ctx context.Context,
+	companyID, createdBy, assignedTo int,
+	title, description, status, priority string,
+	deadline *time.Time,
+) (int, error) {
 	var id int
 
 	err := r.conn.QueryRow(
 		ctx,
 		`
-		INSERT INTO tasks (title, description, user_id, completed) 
-		VALUES ($1, $2, $3, $4) 
+		INSERT INTO tasks (company_id, created_by, assigned_to, title, description, status, priority, deadline)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id
 		`,
-		title, description, userID, completed,
+		companyID, createdBy, assignedTo, title, description, status, priority, deadline,
 	).Scan(&id)
 
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("create task: %w", err)
 	}
 
 	return id, nil
 }
 
 func (r *TaskRepository) GetAllByUser(ctx context.Context, userID int) ([]models.UserTasks, error) {
-
 	rows, err := r.conn.Query(
 		ctx,
 		`
-		SELECT id, title, description, user_id, completed 
+		SELECT `+taskColumns+` 
 		FROM tasks 
-		WHERE user_id = $1
+		WHERE assigned_to = $1
+		ORDER BY created_at DESC
 		`, userID,
 	)
 
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list user tasks: %w", err)
 	}
 
 	defer rows.Close()
@@ -59,88 +81,106 @@ func (r *TaskRepository) GetAllByUser(ctx context.Context, userID int) ([]models
 	var tasks []models.UserTasks
 
 	for rows.Next() {
-		var task models.UserTasks
-		err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.UserID, &task.TaskCompleted)
+		t, err := scanTask(rows)
 		if err != nil {
 			return nil, err
 		}
-		tasks = append(tasks, task)
+		tasks = append(tasks, t)
 	}
 
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return tasks, nil
+	return tasks, rows.Err()
 }
 
-func (r *TaskRepository) GetByID(ctx context.Context, userID int, id int) (models.UserTasks, error) {
-	var task models.UserTasks
-
-	err := r.conn.QueryRow(
+func (r *TaskRepository) GetAllByCompany(ctx context.Context, companyID int) ([]models.UserTasks, error) {
+	rows, err := r.conn.Query(
 		ctx,
 		`
-		SELECT id, title, description, user_id, completed 
+		SELECT `+taskColumns+` 
 		FROM tasks 
-		WHERE user_id = $1 AND id = $2
-		`,
-		userID, id,
-	).Scan(
-		&task.ID,
-		&task.Title,
-		&task.Description,
-		&task.UserID,
-		&task.TaskCompleted,
+		WHERE company_id = $1 
+		ORDER BY created_at DESC
+		`, companyID,
 	)
 
+	if err != nil {
+		return nil, fmt.Errorf("list company tasks: %w", err)
+	}
+
+	defer rows.Close()
+
+	var tasks []models.UserTasks
+
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+
+	return tasks, rows.Err()
+}
+
+func (r *TaskRepository) GetByID(ctx context.Context, companyID, id int) (models.UserTasks, error) {
+	row := r.conn.QueryRow(
+		ctx,
+		`
+		SELECT `+taskColumns+` 
+		FROM tasks 
+		WHERE id = $1 AND company_id = $2
+		`, id, companyID,
+	)
+
+	t, err := scanTask(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.UserTasks{}, models.ErrTaskNotFound
 		}
-		return models.UserTasks{}, fmt.Errorf("get task by id: %w", err)
+		return models.UserTasks{}, fmt.Errorf("get task: %w", err)
 	}
 
-	return task, nil
+	return t, nil
 }
 
-func (r *TaskRepository) DeleteByID(ctx context.Context, userID int, id int) error {
-
-	commandTag, err := r.conn.Exec(
+func (r *TaskRepository) DeleteByID(ctx context.Context, companyID, id int) error {
+	tag, err := r.conn.Exec(
 		ctx,
 		`
 		DELETE FROM tasks 
-		WHERE user_id = $1 AND id = $2
-		`,
-		userID, id,
+		WHERE id = $1 AND company_id = $2
+		`, id, companyID,
 	)
 
 	if err != nil {
 		return fmt.Errorf("delete task: %w", err)
 	}
 
-	if commandTag.RowsAffected() == 0 {
+	if tag.RowsAffected() == 0 {
 		return models.ErrTaskNotFound
 	}
 
 	return nil
 }
 
-func (r *TaskRepository) EditByID(ctx context.Context, userID int, id int, task models.UserTasks) error {
-
-	commandTag, err := r.conn.Exec(
+func (r *TaskRepository) UpdateByID(ctx context.Context, companyID, id int, task models.UserTasks) error {
+	tag, err := r.conn.Exec(
 		ctx,
 		`
-		UPDATE tasks SET title = $1, description = $2, completed = $3 
-		WHERE user_id = $4 AND id = $5
+		UPDATE tasks
+		SET title = $1, description = $2, status = $3, priority = $4,
+		    assigned_to = $5, deadline = $6
+		WHERE id = $7 AND company_id = $8
 		`,
-		task.Title, task.Description, task.TaskCompleted, userID, id,
+		task.Title, task.Description, task.Status, task.Priority,
+		task.AssignedTo, task.Deadline,
+		id, companyID,
 	)
 
 	if err != nil {
-		return fmt.Errorf("failed to update task: %w", err)
+		return fmt.Errorf("update task: %w", err)
 	}
 
-	if commandTag.RowsAffected() == 0 {
+	if tag.RowsAffected() == 0 {
 		return models.ErrTaskNotFound
 	}
 

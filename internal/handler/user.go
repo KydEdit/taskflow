@@ -24,66 +24,56 @@ func NewUserHandler(
 }
 
 func (h *UserHandler) RegisterUser(w http.ResponseWriter, r *http.Request) {
-	var user models.RegisterRequest
+	var req models.RegisterRequest
 	ctx := r.Context()
 
-	err := json.NewDecoder(r.Body).Decode(&user)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	createdUser, err := h.serviceU.Register(ctx, user)
+	created, err := h.serviceU.Register(ctx, req)
 	if err != nil {
-		if errors.Is(err, models.ErrInvalidEmail) {
+		switch {
+		case errors.Is(err, models.ErrInvalidEmail):
 			writeError(w, http.StatusBadRequest, "invalid email")
-			return
-		}
-		if errors.Is(err, models.ErrInvalidCompanyID) {
+		case errors.Is(err, models.ErrInvalidCompanyID):
 			writeError(w, http.StatusBadRequest, "invalid company")
-			return
-		}
-		if errors.Is(err, models.ErrInvalidPassword) {
+		case errors.Is(err, models.ErrInvalidPassword):
 			writeError(w, http.StatusBadRequest, "invalid password")
-			return
-		}
-		if errors.Is(err, models.ErrUserAlreadyExists) {
+		case errors.Is(err, models.ErrUserAlreadyExists):
 			writeError(w, http.StatusConflict, "duplicate email")
-			return
-		}
-		if errors.Is(err, models.ErrCompanyNotFound) {
+		case errors.Is(err, models.ErrCompanyNotFound):
 			writeError(w, http.StatusNotFound, "company not found")
-			return
+		default:
+			writeError(w, http.StatusInternalServerError, "could not create user")
 		}
-		writeError(w, http.StatusInternalServerError, "could not create user")
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, createdUser)
+	writeJSON(w, http.StatusCreated, created)
 }
 
 func (h *UserHandler) LoginUser(w http.ResponseWriter, r *http.Request) {
-	var user models.LoginRequest
+	var req models.LoginRequest
 	ctx := r.Context()
 
-	err := json.NewDecoder(r.Body).Decode(&user)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	foundUser, err := h.serviceU.Login(ctx, user.Email, user.Password)
+	user, err := h.serviceU.Login(ctx, req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, models.ErrInvalidCredentials) {
 			writeError(w, http.StatusUnauthorized, "invalid email or password")
 			return
 		}
-
 		writeError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
-	token, err := h.auth.GenerateToken(foundUser.Email, foundUser.ID)
+	token, err := h.auth.GenerateToken(user.ID, user.CompanyID, user.Role)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not generate token")
 		return
@@ -95,21 +85,21 @@ func (h *UserHandler) LoginUser(w http.ResponseWriter, r *http.Request) {
 func (h *UserHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	email, ok := ctx.Value(userContextKey).(string)
+	userID, ok := ctx.Value(userIDContextKey).(int)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	meInfo, err := h.serviceU.Me(ctx, email)
+
+	me, err := h.serviceU.Me(ctx, userID)
 	if err != nil {
 		if errors.Is(err, models.ErrUserNotFound) {
 			writeError(w, http.StatusUnauthorized, "user no longer exists")
 			return
 		}
-
 		writeError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, meInfo)
+	writeJSON(w, http.StatusOK, me)
 }
