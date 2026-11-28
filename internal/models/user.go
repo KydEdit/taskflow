@@ -3,11 +3,12 @@ package models
 import "time"
 
 type User struct {
-	ID           int
-	Email        string
-	PasswordHash string
-	CompanyID    int
-	Role         string
+	ID           int       `json:"id"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"-"`
+	CompanyID    int       `json:"company_id"`
+	Role         string    `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type Company struct {
@@ -28,10 +29,29 @@ type LoginRequest struct {
 }
 
 type UserResponse struct {
-	ID        int    `json:"id"`
-	Email     string `json:"email"`
-	CompanyID int    `json:"company_id"`
-	Role      string `json:"role"`
+	ID        int       `json:"id"`
+	Email     string    `json:"email"`
+	CompanyID int       `json:"company_id"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+}
+
+type CreateUserRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+type UpdateRoleRequest struct {
+	Role string `json:"role"`
+}
+
+type AdminStats struct {
+	Users     int `json:"users"`
+	Admins    int `json:"admins"`
+	Managers  int `json:"managers"`
+	Employees int `json:"employees"`
+	Tasks     int `json:"tasks"`
 }
 
 type UserTasks struct {

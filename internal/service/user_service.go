@@ -23,17 +23,24 @@ func NewUserService(repo UserRepository, companyRepo CompanyRepository) *UserSer
 	}
 }
 
-func (s *UserService) Register(ctx context.Context, req models.RegisterRequest) (models.UserResponse, error) {
-	email := strings.TrimSpace(req.Email)
-
+func validateCredentials(email, password string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	if len(email) == 0 || len(email) > 255 {
-		return models.UserResponse{}, models.ErrInvalidEmail
+		return "", models.ErrInvalidEmail
 	}
 	if _, err := mail.ParseAddress(email); err != nil {
-		return models.UserResponse{}, models.ErrInvalidEmail
+		return "", models.ErrInvalidEmail
 	}
-	if len(req.Password) < 8 || len(req.Password) > 72 {
-		return models.UserResponse{}, models.ErrInvalidPassword
+	if len(password) < 8 || len(password) > 72 {
+		return "", models.ErrInvalidPassword
+	}
+	return email, nil
+}
+
+func (s *UserService) Register(ctx context.Context, req models.RegisterRequest) (models.UserResponse, error) {
+	email, err := validateCredentials(req.Email, req.Password)
+	if err != nil {
+		return models.UserResponse{}, err
 	}
 	if req.CompanyID <= 0 {
 		return models.UserResponse{}, models.ErrInvalidCompanyID
@@ -63,7 +70,7 @@ func (s *UserService) Register(ctx context.Context, req models.RegisterRequest) 
 }
 
 func (s *UserService) Login(ctx context.Context, email, password string) (models.UserResponse, error) {
-	user, err := s.repo.GetByEmail(ctx, email)
+	user, err := s.repo.GetByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 	if err != nil {
 		if errors.Is(err, models.ErrUserNotFound) {
 			return models.UserResponse{}, models.ErrInvalidCredentials
@@ -81,6 +88,10 @@ func (s *UserService) Login(ctx context.Context, email, password string) (models
 		CompanyID: user.CompanyID,
 		Role:      user.Role,
 	}, nil
+}
+
+func (s *UserService) List(ctx context.Context, companyID int) ([]models.UserResponse, error) {
+	return s.repo.ListByCompany(ctx, companyID)
 }
 
 func (s *UserService) Me(ctx context.Context, userID int) (models.UserResponse, error) {

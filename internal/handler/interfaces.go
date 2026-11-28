@@ -9,6 +9,14 @@ type UserService interface {
 	Login(ctx context.Context, email, password string) (models.UserResponse, error)
 	Me(ctx context.Context, userID int) (models.UserResponse, error)
 	Register(ctx context.Context, req models.RegisterRequest) (models.UserResponse, error)
+	List(ctx context.Context, companyID int) ([]models.UserResponse, error)
+}
+
+type AdminService interface {
+	CreateUser(ctx context.Context, companyID int, req models.CreateUserRequest) (models.UserResponse, error)
+	UpdateRole(ctx context.Context, companyID, userID int, role string) error
+	DeleteUser(ctx context.Context, companyID, actorID, userID int) error
+	Stats(ctx context.Context, companyID int) (models.AdminStats, error)
 }
 
 type AuthService interface {

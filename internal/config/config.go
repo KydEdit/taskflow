@@ -8,9 +8,15 @@ import (
 )
 
 type Config struct {
-	DatabaseURL string
-	JWTSecret   string
-	Port        string
+	DatabaseURL            string
+	JWTSecret              string
+	Port                   string
+	AllowedOrigins         string
+	StaticDir              string
+	AutoMigrate            bool
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
+	BootstrapCompanyName   string
 }
 
 func LoadConfig() (*Config, error) {
@@ -27,11 +33,23 @@ func LoadConfig() (*Config, error) {
 	}
 
 	port, _ := getEnv("PORT", "8080", false)
+	allowedOrigins, _ := getEnv("ALLOWED_ORIGINS", "http://localhost:5173", false)
+	staticDir, _ := getEnv("STATIC_DIR", "", false)
+	autoMigrateValue, _ := getEnv("AUTO_MIGRATE", "true", false)
+	bootstrapAdminEmail, _ := getEnv("BOOTSTRAP_ADMIN_EMAIL", "", false)
+	bootstrapAdminPassword, _ := getEnv("BOOTSTRAP_ADMIN_PASSWORD", "", false)
+	bootstrapCompanyName, _ := getEnv("BOOTSTRAP_COMPANY_NAME", "Main Company", false)
 
 	return &Config{
-		DatabaseURL: databaseURL,
-		JWTSecret:   jwtSecret,
-		Port:        port,
+		DatabaseURL:            databaseURL,
+		JWTSecret:              jwtSecret,
+		Port:                   port,
+		AllowedOrigins:         allowedOrigins,
+		StaticDir:              staticDir,
+		AutoMigrate:            autoMigrateValue != "false",
+		BootstrapAdminEmail:    bootstrapAdminEmail,
+		BootstrapAdminPassword: bootstrapAdminPassword,
+		BootstrapCompanyName:   bootstrapCompanyName,
 	}, nil
 }
 

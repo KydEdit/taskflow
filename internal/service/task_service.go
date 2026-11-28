@@ -8,12 +8,13 @@ import (
 )
 
 type TaskUserService struct {
-	repo TaskRepository
+	repo  TaskRepository
+	users UserRepository
 }
 
-func NewTaskUserService(repo TaskRepository) *TaskUserService {
+func NewTaskUserService(repo TaskRepository, users UserRepository) *TaskUserService {
 	return &TaskUserService{
-		repo: repo,
+		repo: repo, users: users,
 	}
 }
 
@@ -35,10 +36,6 @@ func validateTask(t *models.UserTasks) error {
 	if t.AssignedTo <= 0 {
 		return models.ErrInvalidAssignee
 	}
-	if t.Deadline != nil && t.Deadline.Before(time.Now()) {
-		return models.ErrInvalidDeadline
-	}
-
 	t.Title = title
 	t.Description = desc
 	return nil
@@ -72,6 +69,16 @@ func (s *TaskUserService) Create(ctx context.Context, userID, companyID int, rol
 	}
 	if err := validateTask(&task); err != nil {
 		return models.UserTasks{}, err
+	}
+	if task.Deadline != nil && task.Deadline.Before(time.Now()) {
+		return models.UserTasks{}, models.ErrInvalidDeadline
+	}
+	exists, err := s.users.ExistsInCompany(ctx, companyID, task.AssignedTo)
+	if err != nil {
+		return models.UserTasks{}, err
+	}
+	if !exists {
+		return models.UserTasks{}, models.ErrInvalidAssignee
 	}
 
 	task.CompanyID = companyID
@@ -142,6 +149,13 @@ func (s *TaskUserService) Update(ctx context.Context, userID, companyID int, rol
 	} else {
 		if err := validateTask(&task); err != nil {
 			return err
+		}
+		exists, err := s.users.ExistsInCompany(ctx, companyID, task.AssignedTo)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return models.ErrInvalidAssignee
 		}
 	}
 

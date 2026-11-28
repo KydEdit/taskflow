@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type TaskRepository struct {
-	conn *pgx.Conn
+	conn *pgxpool.Pool
 }
 
-func NewTaskRepository(conn *pgx.Conn) *TaskRepository {
+func NewTaskRepository(conn *pgxpool.Pool) *TaskRepository {
 	return &TaskRepository{
 		conn: conn,
 	}
@@ -185,4 +186,12 @@ func (r *TaskRepository) UpdateByID(ctx context.Context, companyID, id int, task
 	}
 
 	return nil
+}
+
+func (r *TaskRepository) CountByCompany(ctx context.Context, companyID int) (int, error) {
+	var count int
+	if err := r.conn.QueryRow(ctx, `SELECT COUNT(*) FROM tasks WHERE company_id = $1`, companyID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count tasks: %w", err)
+	}
+	return count, nil
 }

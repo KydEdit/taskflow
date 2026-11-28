@@ -103,3 +103,21 @@ func (h *UserHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, me)
 }
+
+func (h *UserHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	_, companyID, role, ok := getAuth(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if role != models.RoleAdmin && role != models.RoleManager {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	users, err := h.serviceU.List(r.Context(), companyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list users")
+		return
+	}
+	writeJSON(w, http.StatusOK, users)
+}
