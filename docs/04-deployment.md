@@ -70,7 +70,7 @@ git push -u origin main
 8. Проверьте `https://.../health`: ожидается `{"status":"ok"}`.
 9. Войдите с bootstrap email/password.
 
-После успешного входа можно удалить `BOOTSTRAP_ADMIN_PASSWORD` из Render Environment и сделать redeploy: аккаунт уже находится в PostgreSQL. Если email и пароль оставить, повторный старт не создаёт дубликат.
+После успешного входа можно удалить **обе** переменные `BOOTSTRAP_ADMIN_EMAIL` и `BOOTSTRAP_ADMIN_PASSWORD` из Render Environment и сделать redeploy: аккаунт уже находится в PostgreSQL. Не удаляйте только пароль при оставленном email — сервер воспримет это как неполную bootstrap-конфигурацию. Если обе переменные оставить, повторный старт не создаёт дубликат.
 
 ## 4. Ручной деплой Render без Blueprint
 

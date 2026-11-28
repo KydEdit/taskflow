@@ -36,6 +36,7 @@ Admin123!
 - [API](docs/03-api.md)
 - [Деплой на GitHub + Render + Neon](docs/04-deployment.md)
 - [Эксплуатация и безопасность](docs/05-operations.md)
+- [Деплой на Railway](docs/06-railway-deployment.md)
 
 ## Проверки
 
