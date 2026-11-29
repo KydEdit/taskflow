@@ -3,6 +3,7 @@ services:
     name: taskflow-app
     runtime: docker
     plan: free
+    region: frankfurt
     healthCheckPath: /health
     autoDeployTrigger: commit
     envVars:
