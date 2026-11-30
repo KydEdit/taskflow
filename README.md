@@ -20,7 +20,7 @@
 docker compose up --build
 ```
 
-Откройте <http://localhost:8080> и войдите:
+Откройте <http://localhost:8080> или <https://taskflow-app-0mrc.onrender.com/> и войдите:
 
 ```text
 admin@taskflow.local
